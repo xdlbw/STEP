@@ -49,6 +49,56 @@ nav a:hover { color: var(--accent); text-decoration: underline; }
   text-align: center;
 }
 h1 { margin-inline: auto; color: #22364a; max-width: 62rem; font-size: clamp(2rem, 5vw, 3rem); text-wrap: balance; }
+.paper-title {
+  display: inline-block;
+  --shimmer-base: #22364a;
+}
+.paper-subtitle .step-initial { --shimmer-base: var(--accent); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .hero {
+    position: relative;
+    isolation: isolate;
+    --shimmer-cycle: 4s;
+  }
+  .hero::before, .hero::after {
+    content: "";
+    position: absolute;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .hero::before {
+    inset: -2px;
+    z-index: -2;
+    background: linear-gradient(90deg,
+      transparent 32%, #92bcf5 38%, #b8ace9 44%, #e9b0bc 50%,
+      #f4d2a2 56%, #a8d9b9 62%, transparent 68%);
+    background-size: 320% 100%;
+    opacity: .82;
+    filter: blur(15px);
+    animation: title-shimmer var(--shimmer-cycle) linear infinite;
+  }
+  .hero::after {
+    inset: 0;
+    z-index: -1;
+    background: inherit;
+  }
+  @supports ((background-clip: text) or (-webkit-background-clip: text)) {
+    .paper-title, .paper-subtitle .step-initial {
+      background: linear-gradient(90deg,
+        var(--shimmer-base) 32%, #2d69bb 38%, #7850c9 44%, #ac408c 50%,
+        #a35766 56%, #317756 62%, var(--shimmer-base) 68%);
+      background-size: 320% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: title-shimmer var(--shimmer-cycle) linear infinite;
+    }
+  }
+}
+@keyframes title-shimmer {
+  0% { background-position: 100% 50%; }
+  75%, 100% { background-position: 0% 50%; }
+}
 .paper-subtitle { display: block; margin-top: .4rem; color: var(--ink); font-size: clamp(1.18rem, 3vw, 1.9rem); }
 .paper-authors, .paper-affiliations, .author-notes, .paper-links {
   display: flex;

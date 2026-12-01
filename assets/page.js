@@ -73,12 +73,15 @@ function setUpPlayers(example) {
   const timeLabel = controls.querySelector('.pair-time');
   const status = example.querySelector('.pair-status');
   const max = Number(scrubber.max);
+  const syncTolerance = 1 / 48;
+  const bufferingMessage = 'Waiting for both clips to buffer…';
+  const atEnd = video => video.ended || video.currentTime >= durationOf(video);
 
   let visible = false;
   let preloaded = false;
   let manuallyPaused = false;
   let failed = false;
-  let wantsPlayback = false;
+  let playing = false;
   let playbackRevision = 0;
 
   function preload() {
@@ -87,12 +90,22 @@ function setUpPlayers(example) {
     for (const video of videos) video.preload = 'auto';
   }
 
+  function pausePlayback() {
+    if (!playing) return;
+    playing = false;
+    playbackRevision++;
+    for (const video of videos) video.pause();
+    update();
+  }
+
   function seek(time) {
     preload();
+    pausePlayback();
     for (const video of videos) {
       video.currentTime = Math.min(time, durationOf(video));
     }
     update();
+    refreshPlayback();
   }
 
   function update() {
@@ -104,18 +117,40 @@ function setUpPlayers(example) {
   }
 
   function refreshPlayback() {
-    const play = visible && !panel.hidden && !document.hidden && !manuallyPaused && !failed;
-    if (play === wantsPlayback) return;
-    wantsPlayback = play;
-    const revision = ++playbackRevision;
-    if (!play) {
-      for (const video of videos) video.pause();
-      update();
+    if (!visible || panel.hidden || document.hidden || manuallyPaused || failed) {
+      pausePlayback();
+      if (status.textContent === bufferingMessage) status.textContent = '';
       return;
     }
 
     preload();
-    Promise.all(videos.map(video => video.play())).catch(error => {
+    if (playing) return;
+
+    if (videos.some(video => video.seeking)) {
+      status.textContent = bufferingMessage;
+      return;
+    }
+    if (atEnd(leader)) {
+      seek(0);
+      return;
+    }
+    const pending = videos.filter(video => !atEnd(video));
+    if (pending.some(video => video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)) {
+      status.textContent = bufferingMessage;
+      return;
+    }
+
+    // After buffering or pausing, resume both clips from the leader's time.
+    const time = Math.min(leader.currentTime, durationOf(follower));
+    if (Math.abs(follower.currentTime - time) > syncTolerance) {
+      follower.currentTime = time;
+      return;
+    }
+
+    playing = true;
+    status.textContent = '';
+    const revision = ++playbackRevision;
+    Promise.all(pending.map(video => video.play())).catch(error => {
       // Scrolling or changing tabs can cancel a previous play request.
       if (revision !== playbackRevision) return;
       manuallyPaused = true;
@@ -142,15 +177,18 @@ function setUpPlayers(example) {
   reset.addEventListener('click', () => seek(0));
   scrubber.addEventListener('input', () => seek(Number(scrubber.value) / max * duration));
   leader.addEventListener('timeupdate', () => {
-    if (wantsPlayback && durationOf(follower) === duration && !leader.seeking &&
-        !follower.paused && !follower.seeking && follower.readyState >= 2) {
-      const drift = Math.abs(follower.currentTime - leader.currentTime);
-      // A pair can momentarily straddle the loop boundary while staying in sync.
-      if (Math.min(drift, duration - drift) > 0.20) follower.currentTime = leader.currentTime;
+    if (playing && !leader.seeking && !follower.paused && !follower.seeking &&
+        Math.abs(follower.currentTime - leader.currentTime) > 4 * syncTolerance) {
+      pausePlayback();
+      refreshPlayback();
     }
     update();
   });
 
+  // Loop the pair together once the longer clip finishes.
+  leader.addEventListener('ended', () => {
+    if (playing && atEnd(leader)) seek(0);
+  });
   ['pause', 'seeked', 'loadedmetadata'].forEach(event => leader.addEventListener(event, update));
   const showLoadError = () => {
     failed = true;
@@ -161,7 +199,13 @@ function setUpPlayers(example) {
   videos.forEach(video => {
     video.controls = false;
     video.muted = true;
-    video.loop = true;
+    video.loop = false;
+    ['canplay', 'seeked'].forEach(event => video.addEventListener(event, refreshPlayback));
+    video.addEventListener('waiting', () => {
+      if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA || atEnd(video)) return;
+      pausePlayback();
+      refreshPlayback();
+    });
     video.addEventListener('error', showLoadError);
     video.querySelector('source').addEventListener('error', showLoadError);
   });
